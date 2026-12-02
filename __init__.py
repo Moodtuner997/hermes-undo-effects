@@ -68,7 +68,10 @@ def _agent_cwd(args: dict[str, Any]) -> str:
 
         return str(resolve_agent_cwd())
     except Exception:
-        return os.getcwd()
+        try:
+            return os.getcwd()
+        except FileNotFoundError:
+            return ""
 
 
 def _abs(path: str, cwd: str) -> str:
@@ -110,12 +113,15 @@ def _on_tool_execution(**kw: Any) -> Any:
     entry = None
     try:
         targets, uncovered, summary = _plan_for(str(kw.get("tool_name", "")), kw.get("args") or {})
+        # A removed cwd leaves relative targets unresolved. Absolute targets are still valid.
+        targets = [(path, role) for path, role in targets if os.path.isabs(path)]
         if targets or uncovered:
             entry = _store().begin(tool=str(kw["tool_name"]), summary=summary,
                                    session_id=str(kw.get("session_id") or kw.get("task_id") or ""),
                                    targets=targets, uncovered=uncovered)
-    except Exception:
-        logger.warning("undo-effects: snapshot failed, the tool call runs unprotected", exc_info=True)
+    except Exception as exc:
+        logger.warning("undo-effects: snapshot failed for %s (%s), the tool call runs unprotected",
+                       kw.get("tool_name"), type(exc).__name__, exc_info=True)
     ok = False
     try:
         result = next_call()
