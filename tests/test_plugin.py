@@ -1,3 +1,4 @@
+import os
 import shutil
 
 import pytest
@@ -69,6 +70,26 @@ def test_write_file_overwrite_and_last(ctx, work):
     call(ctx, "write_file", {"path": str(f), "content": "print('v2')"}, lambda: f.write_text("print('v2')"))
     assert "Restored" in ctx.commands["undo-effects"]("last", session_id="s1")
     assert f.read_text() == "print('v1')"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows prevents removing the process working directory")
+def test_write_file_without_a_working_directory(ctx, work, monkeypatch):
+    target = work / "original.txt"
+    target.write_text("before")
+    monkeypatch.delenv("TERMINAL_CWD", raising=False)
+
+    scratch = work / "worker"
+    scratch.mkdir()
+    with monkeypatch.context() as isolated:
+        isolated.chdir(scratch)
+        scratch.rmdir()
+        assert call(ctx, "write_file", {"path": str(target)}, lambda: target.write_text("after")) == 5
+        assert call(ctx, "write_file", {"path": "relative.txt"}, lambda: "attempted") == "attempted"
+
+    entries = plugin._store().list()
+    assert len(entries) == 1
+    assert "Restored" in ctx.commands["undo-effects"]("last", session_id="s1")
+    assert target.read_text() == "before"
 
 
 def test_v4a_patch_covers_every_file(ctx, work):
